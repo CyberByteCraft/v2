@@ -56,10 +56,10 @@ After copy, the folder should contain:
 3) Start the SPT server.
 
 ## Packaged layout (Priscilu_Origins_v2)
-The release ZIP uses the full SPT path so you can extract it directly into your game root:
+The release ZIP uses the SPT 4.1 server layout so you can extract it directly into your SPT server root:
 
 ```
-SPT\user\mods\Priscilu_Origins_v2\
+SPT_Runtime\user\mods\Priscilu_Origins_v2\
 ```
 
 Contents are the same as the normal install, just nested under the full SPT path.
