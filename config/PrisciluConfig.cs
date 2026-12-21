@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection; // [NEW] For reflection
 using System.Text.Json;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Eft.Common;
-using SPTarkov.Server.Core.Servers;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 using System.Linq;
 using Path = System.IO.Path; // [FIX] Ambiguity
 
@@ -17,56 +16,18 @@ public class PrisciluConfig
     private readonly string _settingsPath;
     private readonly string _pricesPath;
     
-    private readonly DatabaseServer _databaseServer;
+    private readonly LocaleTable _localeTable;
 
     public SettingsConfig Settings { get; private set; } = new();
     public List<PriceConfigItem> Prices { get; private set; } = new();
 
-    public PrisciluConfig(string modPath, DatabaseServer databaseServer)
+    public PrisciluConfig(string modPath, LocaleTable localeTable)
     {
         _modPath = modPath;
-        _databaseServer = databaseServer;
+        _localeTable = localeTable;
         _configDir = Path.Combine(_modPath, "config");
         _settingsPath = Path.Combine(_configDir, "settings.json");
         _pricesPath = Path.Combine(_configDir, "items.json");
-    }
-
-    // Helper to find Template ID robustly
-    public static string GetTemplateId(object item)
-    {
-        try 
-        {
-            var type = item.GetType();
-            
-            // Try properties
-            var props = new[] { "Template", "Tpl", "_tpl", "TemplateId" }; // [FIX] Added "Template"
-            foreach (var propName in props)
-            {
-                var prop = type.GetProperty(propName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
-                if (prop != null) return prop.GetValue(item)?.ToString();
-            }
-
-            // Try fields
-            var fields = new[] { "Template", "Tpl", "_tpl", "TemplateId" };
-            foreach (var fieldName in fields)
-            {
-                var field = type.GetField(fieldName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
-                if (field != null) return field.GetValue(item)?.ToString();
-            }
-
-            // Fallback: If absolutely nothing matches, try getting ANY property that has the value matching ID for simple checks, or dump properties (debug)
-            // Debug Log (Consoles only visible in server window)
-            // Console.WriteLine($"[Priscilu] COULD NOT FIND TEMPLATE ID FOR ITEM TYPE: {type.FullName}");
-            // Console.WriteLine($"[Priscilu] Available Properties: {string.Join(", ", type.GetProperties().Select(p => p.Name))}");
-            // Console.WriteLine($"[Priscilu] Available Fields: {string.Join(", ", type.GetFields().Select(f => f.Name))}");
-
-            return ((dynamic)item).Id; 
-        }
-        catch (Exception ex)
-        {
-             // Console.WriteLine($"[Priscilu] Error getting template id: {ex.Message}");
-             return null;
-        }
     }
 
     public void LoadOrGenerate(TraderBase baseJson, TraderAssort assortJson)
@@ -104,7 +65,7 @@ public class PrisciluConfig
         {
             Settings = new SettingsConfig
             {
-                MinLevel = baseJson.LoyaltyLevels.FirstOrDefault()?.MinLevel ?? 1,
+                MinLevel = baseJson.LoyaltyLevels?.FirstOrDefault()?.MinLevel ?? 1,
                 UnlockedByDefault = baseJson.UnlockedByDefault ?? false,
                 
                 TraderRefreshMin = 1800,
@@ -145,7 +106,7 @@ public class PrisciluConfig
             PrisciluLogger.LogDebug("items.json not found. Generating default prices from assort...");
             Prices = new List<PriceConfigItem>();
             // [FIX] Locale handling re-enabled for "en"
-            var locales = _databaseServer.GetTables().Locales.Global["en"]; 
+            var locales = _localeTable.Global.TryGetValue("en", out var lazyEn) ? lazyEn.Value : null;
             int generatedCount = 0;
 
             foreach (var item in assortJson.Items)
@@ -153,35 +114,28 @@ public class PrisciluConfig
                 if (item.ParentId == "hideout")
                 {
                     // Find price
-                    if (!assortJson.BarterScheme.ContainsKey(item.Id)) continue;
-                    
-                    var schemeList = assortJson.BarterScheme[item.Id];
-                    if (schemeList == null || schemeList.Count == 0) continue;
-                    
+                    if (!assortJson.BarterScheme.TryGetValue(item.Id, out var schemeList)) continue;
+                    if (schemeList == null || schemeList.Count == 0 || schemeList[0].Count == 0) continue;
+
                     var scheme = schemeList[0][0]; // Assuming first scheme, first component
 
-                    // [FIX] Use Reflection Helper
-                    var tpl = GetTemplateId(item);
-                    if (string.IsNullOrEmpty(tpl)) 
-                    {
-                        continue;
-                    }
+                    var tpl = item.Template.ToString();
 
                     // Try to find name in locales
                     var itemName = tpl;
-                    if (locales.Value != null && locales.Value.TryGetValue($"{tpl} Name", out var nameVal))
+                    if (locales != null && locales.TryGetValue($"{tpl} Name", out var nameVal))
                     {
-                        itemName = nameVal.ToString();
-                    } 
+                        itemName = nameVal;
+                    }
 
                     Prices.Add(new PriceConfigItem
                     {
                         TplId = tpl,
                         ItemName = itemName,
                         Price = scheme.Count ?? 0, 
-                        Currency = scheme.Template == "5449016a4bdc2d6f028b456f" ? "RUB" : 
-                                   scheme.Template == "5696686a4bdc2da3298b456a" ? "USD" : 
-                                   scheme.Template == "569668774bdc2da2298b4568" ? "EUR" : "OTHER"
+                        Currency = scheme.Template.ToString() == "5449016a4bdc2d6f028b456f" ? "RUB" : 
+                                   scheme.Template.ToString() == "5696686a4bdc2da3298b456a" ? "USD" : 
+                                   scheme.Template.ToString() == "569668774bdc2da2298b4568" ? "EUR" : "OTHER"
                     });
                     generatedCount++;
                 }

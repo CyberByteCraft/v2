@@ -1,354 +1,296 @@
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
-using SPTarkov.Server.Core.Helpers;
+using SPTarkov.Server.Core.Helpers.Server;
+using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Spt.Config;
 using SPTarkov.Server.Core.Models.Spt.Mod;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 using SPTarkov.Server.Core.Routers;
-using SPTarkov.Server.Core.Servers;
-using SPTarkov.Server.Core.Utils;
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using System.Reflection;
-using System.Linq;
-using System.Collections; // Added for IDictionary support
 using Path = System.IO.Path;
 
 namespace PrisciluOrigins;
 
-public record ModMetadata : AbstractModMetadata
+public record ModMetadata : IModMetadata
 {
-    public override string ModGuid { get; init; } = "com.priscilu.origins";
-    public override string Name { get; init; } = "Priscilu_Origins_v2";
-    public override string Author { get; init; } = "Reis | Update/Contributor: Anigx";
-    public override List<string>? Contributors { get; init; } = ["Anigx"];
-    public override SemanticVersioning.Version Version { get; init; } = new("6.4.0");
-    public override SemanticVersioning.Range SptVersion { get; init; } = new("~4.0.11");
-    public override List<string>? Incompatibilities { get; init; } = [];
-    public override Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; } = null;
-    public override string? Url { get; init; } = null;
-    public override bool? IsBundleMod { get; init; } = false;
-    public override string License { get; init; } = "MIT";
+    public string ModGuid { get; init; } = "com.priscilu.origins";
+    public string Name { get; init; } = "Priscilu_Origins_v2";
+    public string Author { get; init; } = "Reis | Update/Contributor: Anigx";
+    public List<string>? Contributors { get; init; } = ["Anigx"];
+    public SemanticVersioning.Version Version { get; init; } = new("7.0.0");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.0");
+    public bool HasPrepatcher { get; init; } = false;
+    public List<string>? Incompatibilities { get; init; } = [];
+    public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; } = null;
+    public string? Url { get; init; } = "https://github.com/Anigx/Priscilu_Origins_v2";
+    public string License { get; init; } = "MIT";
 }
 
-[Injectable(TypePriority = OnLoadOrder.PostDBModLoader + 1)]
+/// <summary>
+/// Registriert den Trader Priscilu beim Server. Läuft vor dem Laden der Profile und vor den
+/// Trader-Callbacks (Assort-Reset), damit der Trader bei Spielstart vollständig vorhanden ist.
+/// </summary>
+[Injectable(InjectionType.Singleton, TypePriority = OnLoadOrder.TraderRegistration)]
 public class PrisciluOriginsMod(
     ModHelper modHelper,
     ImageRouter imageRouter,
-    ConfigServer configServer,
-    DatabaseServer databaseServer,
-    AddCustomTraderHelper addCustomTraderHelper,
-    TraderUnlockService traderUnlockService)
+    ISptLogger<PrisciluOriginsMod> logger,
+    TraderConfig traderConfig,
+    RagfairConfig ragfairConfig,
+    TradersTable tradersTable,
+    LocaleTable localeTable,
+    AddCustomTraderHelper addCustomTraderHelper)
     : IOnLoad
 {
-    private readonly TraderConfig _traderConfig = configServer.GetConfig<TraderConfig>();
-    private readonly RagfairConfig _ragfairConfig = configServer.GetConfig<RagfairConfig>();
+    // Währungen (Item-Templates)
+    private const string Roubles = "5449016a4bdc2d6f028b456f";
+    private const string Dollars = "5696686a4bdc2da3298b456a";
+    private const string Euros = "569668774bdc2da2298b4568";
 
-    public Task OnLoad()
+    public Task OnLoadAsync(CancellationToken cancellationToken)
     {
         var pathToMod = modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly());
-        
-        // [DEBUG LOG] Initialize Logger
+
         PrisciluLogger.Init(pathToMod);
-        PrisciluLogger.Log("Mod OnLoad started.");
+        PrisciluLogger.Log("Mod OnLoadAsync started.");
 
         var traderBase = modHelper.GetJsonDataFromFile<TraderBase>(pathToMod, "data/base.json");
         var assort = modHelper.GetJsonDataFromFile<TraderAssort>(pathToMod, "data/assort.json");
-        var traderImagePath = Path.Combine(pathToMod, "data/Priscilu_Origins.jpg");
+        var traderImagePath = Path.Combine(pathToMod, "data", "Priscilu_Origins.jpg");
 
-        // [NEW] Load Configuration
-        var config = new PrisciluOrigins.Config.PrisciluConfig(pathToMod, databaseServer);
+        var config = new Config.PrisciluConfig(pathToMod, localeTable);
         config.LoadOrGenerate(traderBase, assort);
 
-        // [LOG] Set Debug Flag
         PrisciluLogger.IsDebugEnabled = config.Settings.DebugLogging;
         if (PrisciluLogger.IsDebugEnabled)
         {
-             PrisciluLogger.LogDebug($"Debug Mode Enabled. Config Loaded.");
-             PrisciluLogger.LogDebug($"  MinLevel: {config.Settings.MinLevel}");
-             PrisciluLogger.LogDebug($"  UnlockedByDefault: {config.Settings.UnlockedByDefault}");
-             PrisciluLogger.LogDebug($"  UnlimitedStock: {config.Settings.UnlimitedStock}");
-             PrisciluLogger.LogDebug($"  RandomizeStock: {config.Settings.RandomizeStockAvailable} (Chance: {config.Settings.OutOfStockChance}%)");
-             PrisciluLogger.LogDebug($"  PriceMultiplier: {config.Settings.PriceMultiplier}");
+            PrisciluLogger.LogDebug("Debug Mode Enabled. Config Loaded.");
+            PrisciluLogger.LogDebug($"  MinLevel: {config.Settings.MinLevel}");
+            PrisciluLogger.LogDebug($"  UnlockedByDefault: {config.Settings.UnlockedByDefault}");
+            PrisciluLogger.LogDebug($"  UnlimitedStock: {config.Settings.UnlimitedStock}");
+            PrisciluLogger.LogDebug($"  RandomizeStock: {config.Settings.RandomizeStockAvailable} (Chance: {config.Settings.OutOfStockChance}%)");
+            PrisciluLogger.LogDebug($"  PriceMultiplier: {config.Settings.PriceMultiplier}");
         }
 
-        // [NEW] Apply Settings (Level & Unlock)
+        // Level & Unlock
         traderBase.UnlockedByDefault = config.Settings.UnlockedByDefault;
-        
-        if (traderBase.LoyaltyLevels.Count > 0)
+        if (traderBase.LoyaltyLevels?.Count > 0)
         {
             traderBase.LoyaltyLevels[0].MinLevel = config.Settings.MinLevel;
         }
 
-        // [NEW] Apply Configurable Services
-        // [FIX] Apply Insurance Coefficient to Loyalty Levels (Correct Place!)
-        if (traderBase.LoyaltyLevels != null)
+        // Versicherung: der Koeffizient liegt pro Loyalitätsstufe
+        foreach (var level in traderBase.LoyaltyLevels ?? [])
         {
-            foreach (var level in traderBase.LoyaltyLevels)
-            {
-                try 
-                {
-                    // InsurancePriceCoefficient might be int? or double?
-                    // We use reflection to set it safely
-                    var prop = level.GetType().GetProperty("InsurancePriceCoefficient");
-                    if (prop != null && prop.CanWrite)
-                    {
-                        var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-                        object val = Convert.ChangeType(config.Settings.InsurancePriceCoef, targetType);
-                        prop.SetValue(level, val);
-                        PrisciluLogger.LogDebug($"[Insurance] Set Level {level.MinLevel} Coef to: {val}");
-                    }
-                    else
-                    {
-                         // Fallback to ExtensionData if property missing?
-                         // But Inspector confirmed property exists.
-                         PrisciluLogger.LogDebug($"[Insurance] Warning: InsurancePriceCoefficient property not found on LoyaltyLevel.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    PrisciluLogger.Log($"[Insurance] Error settingcoef for level: {ex.Message}");
-                }
-            }
+            level.InsurancePriceCoefficient = config.Settings.InsurancePriceCoef;
         }
-        
-        // [OLD] Global Insurance setting (likely ineffective but kept for safety/legacy if core uses it)
-        if (traderBase.Insurance != null)
-        {
-             // Try valid ExtensionData injection just in case
-             if (traderBase.Insurance.ExtensionData == null) traderBase.Insurance.ExtensionData = new Dictionary<string, object>();
-             traderBase.Insurance.ExtensionData["insurance_price_coef"] = config.Settings.InsurancePriceCoef;
-        }
-        
+
         if (traderBase.Repair != null)
         {
-            // Repair.Quality is double?, so we assign it directly without ToString()
             traderBase.Repair.Quality = config.Settings.RepairQuality;
         }
 
         if (!config.Settings.UnlockedByDefault)
         {
             TraderUnlockService.EnableLevelLock = true;
+            TraderUnlockService.ForceUnlock = false;
             TraderUnlockService.MinLevelRequired = config.Settings.MinLevel;
-            traderUnlockService.OnLoad();
             PrisciluLogger.Log($"Level-based unlock enabled. Required level: {config.Settings.MinLevel}");
         }
         else
         {
             TraderUnlockService.EnableLevelLock = false;
-            TraderUnlockService.ForceUnlock = true; // [FIX] Force unlock for existing profiles
+            TraderUnlockService.ForceUnlock = true;
             PrisciluLogger.Log("Trader unlocked by default (ForceUnlock active).");
         }
 
-        // [FIX] Ensure ID consistency
-        if (string.IsNullOrEmpty(traderBase.Id))
-        {
-             PrisciluLogger.Log("CRITICAL ERROR: traderBase.Id is null or empty! Hardcoding ID to ensure stability.");
-             traderBase.Id = "6748adca5c70634464b214a8"; 
-        }
-
-        // Ensure non-null collections
-        if (traderBase.ItemsBuy == null) traderBase.ItemsBuy = new() { Category = [], IdList = [] };
-        if (traderBase.ItemsBuyProhibited == null) traderBase.ItemsBuyProhibited = new() { Category = [], IdList = [] };
-        if (traderBase.ItemsSell == null) traderBase.ItemsSell = [];
-
-        // Apply Price Overrides
+        // Preis-Overrides aus config/items.json
         foreach (var priceConfig in config.Prices)
         {
             foreach (var item in assort.Items)
             {
-               var tpl = PrisciluOrigins.Config.PrisciluConfig.GetTemplateId(item);
-               if (!string.IsNullOrEmpty(tpl) && tpl == priceConfig.TplId && item.ParentId == "hideout")
-               {
-                   if (assort.BarterScheme.ContainsKey(item.Id))
-                   {
-                        var scheme = assort.BarterScheme[item.Id][0][0];
-                        scheme.Count = priceConfig.Price;
+                if (item.ParentId != "hideout" || item.Template.ToString() != priceConfig.TplId)
+                {
+                    continue;
+                }
 
-                        // [NEW] Apply Currency
-                        var currencyTpl = priceConfig.Currency switch
-                        {
-                            "USD" => "5696686a4bdc2da3298b456a",
-                            "EUR" => "569668774bdc2da2298b4568",
-                            "RUB" => "5449016a4bdc2d6f028b456f",
-                            _ => null // Keep original if unknown/OTHER
-                        };
+                if (!assort.BarterScheme.TryGetValue(item.Id, out var schemes) || schemes.Count == 0 || schemes[0].Count == 0)
+                {
+                    continue;
+                }
 
-                        if (currencyTpl != null)
-                        {
-                            scheme.Template = currencyTpl;
-                        }
-                   }
-               }
+                var scheme = schemes[0][0];
+                scheme.Count = priceConfig.Price;
+
+                var currencyTpl = priceConfig.Currency switch
+                {
+                    "USD" => Dollars,
+                    "EUR" => Euros,
+                    "RUB" => Roubles,
+                    _ => null // unbekannt/OTHER: Original behalten
+                };
+
+                if (currencyTpl != null)
+                {
+                    scheme.Template = currencyTpl;
+                }
             }
         }
 
-        var avatarRoute = traderBase.Avatar ?? string.Empty;
-        avatarRoute = avatarRoute.Replace(".png", "").Replace(".jpg", "").Replace(".jpeg", "");
+        // Avatar
+        var avatarRoute = (traderBase.Avatar ?? string.Empty)
+            .Replace(".png", "").Replace(".jpg", "").Replace(".jpeg", "");
         imageRouter.AddRoute(avatarRoute, traderImagePath);
 
-        // [LOGIC] Flea Market Visibility
+        // Flohmarkt-Sichtbarkeit
         if (config.Settings.AddTraderToFleaMarket)
         {
-            _ragfairConfig.Traders.TryAdd(traderBase.Id, true);
+            ragfairConfig.Traders.TryAdd(traderBase.Id, true);
         }
         else
         {
-             _ragfairConfig.Traders.Remove(traderBase.Id);
+            ragfairConfig.Traders.Remove(traderBase.Id);
         }
 
-        // [LOGIC] Stock Manipulation (Randomization & Unlimited)
-        if (config.Settings.RandomizeStockAvailable || config.Settings.UnlimitedStock)
-        {
-            PrisciluLogger.LogDebug("Starting Stock Manipulation...");
-            var itemsToRemove = new List<string>();
-            var itemsToRemoveNames = new List<string>(); // [NEW] Track names
-            var random = new Random();
-            int modifiedCount = 0;
-            
-            // [NEW] Get Locales for Name Resolution
-            var locales = databaseServer.GetTables().Locales.Global["en"];
+        ApplyStockSettings(config, assort);
+        ApplyPriceMultiplier(config, assort);
 
-            foreach (var item in assort.Items)
-            {
-                 if (item.ParentId == "hideout")
-                 {
-                     // Randomize Availability
-                     if (config.Settings.RandomizeStockAvailable)
-                     {
-                         if (random.Next(0, 100) < config.Settings.OutOfStockChance)
-                         {
-                             // Mark for removal
-                             itemsToRemove.Add(item.Id);
-                             
-                             // [NEW] Resolve Name
-                             string itemName = item.Id;
-                             var tpl = PrisciluOrigins.Config.PrisciluConfig.GetTemplateId(item);
-                             if (!string.IsNullOrEmpty(tpl) && locales.Value != null && locales.Value.TryGetValue($"{tpl} Name", out var nameVal))
-                             {
-                                 itemName = nameVal.ToString();
-                             }
-                             itemsToRemoveNames.Add($"{itemName} ({item.Id})");
-
-                             PrisciluLogger.LogDebug($"[Random Stock] removing: {itemName} ({item.Id})");
-                             continue;
-                         }
-                     }
-
-                     // Unlimited Stock Override
-                     if (item.Upd != null)
-                     {
-                         if (config.Settings.UnlimitedStock)
-                         {
-                             item.Upd.UnlimitedCount = true;
-                             item.Upd.StackObjectsCount = 999999;
-                             if (item.Upd.BuyRestrictionMax > 0) 
-                             {
-                                item.Upd.BuyRestrictionMax = 9999;
-                                item.Upd.BuyRestrictionCurrent = 0;
-                             }
-                             modifiedCount++;
-                         }
-                         else
-                         {
-                             item.Upd.UnlimitedCount = false;
-                             item.Upd.StackObjectsCount = 100; 
-                             modifiedCount++;
-                         }
-                     }
-                 }
-            }
-
-            PrisciluLogger.LogDebug($"Total items modified for Stock setting: {modifiedCount}");
-
-            // Perform Removals
-            if (itemsToRemove.Count > 0)
-            {
-                assort.Items.RemoveAll(x => itemsToRemove.Contains(x.Id) || itemsToRemove.Contains(x.ParentId)); 
-                foreach (var id in itemsToRemove)
-                {
-                    assort.BarterScheme.Remove(id);
-                    assort.LoyalLevelItems.Remove(id);
-                }
-                PrisciluLogger.Log($"[Stock] Removed {itemsToRemove.Count} offers due to randomization.");
-                PrisciluLogger.LogDebug($"Removed Items:\n  {string.Join("\n  ", itemsToRemoveNames)}");
-            }
-            else 
-            {
-                 PrisciluLogger.LogDebug("No items removed by randomization this turn.");
-            }
-        }
-
-        // [LOGIC] Price Multiplier
-        if (Math.Abs(config.Settings.PriceMultiplier - 1.0) > 0.001)
-        {
-             PrisciluLogger.LogDebug($"Applying Price Multiplier {config.Settings.PriceMultiplier}...");
-             int changedCount = 0;
-             
-             // [NEW] Dictionary for quick item lookup to resolve names
-             var itemMap = assort.Items.ToDictionary(x => x.Id, x => x);
-             // Ensure locales are fetched (might be fetched above, but fetch here to be safe/local)
-             var localesForPrice = databaseServer.GetTables().Locales.Global["en"];
-
-             foreach (var itemSchemePair in assort.BarterScheme)
-             {
-                 var itemId = itemSchemePair.Key;
-                 var schemeList = itemSchemePair.Value;
-
-                 foreach (var schemeSubList in schemeList)
-                 {
-                     foreach (var component in schemeSubList)
-                     {
-                         if (component.Count.HasValue)
-                         {
-                             var oldPrice = component.Count.Value;
-                             component.Count = (double)Math.Round(component.Count.Value * config.Settings.PriceMultiplier);
-                             
-                             // [NEW] Resolve Name for logging
-                             string itemName = itemId;
-                             if (itemMap.TryGetValue(itemId, out var item))
-                             {
-                                 var tpl = PrisciluOrigins.Config.PrisciluConfig.GetTemplateId(item);
-                                 if (!string.IsNullOrEmpty(tpl) && localesForPrice.Value != null && localesForPrice.Value.TryGetValue($"{tpl} Name", out var nameVal))
-                                 {
-                                     itemName = nameVal.ToString();
-                                 }
-                             }
-
-                             PrisciluLogger.LogDebug($"  Price adjust: {oldPrice} -> {component.Count} | {itemName} ({itemId})");
-                             changedCount++;
-                         }
-                     }
-                 }
-             }
-             PrisciluLogger.Log($"[Pricing] Applied Global Price Multiplier: {config.Settings.PriceMultiplier} to {changedCount} items.");
-        }
-
-        // [TIMER] Configurable Refresh Time
-        var timerRandom = new Random();
-        int restockTime = timerRandom.Next(config.Settings.TraderRefreshMin, config.Settings.TraderRefreshMax);
-        
+        // Restock-Timer
+        var restockTime = Random.Shared.Next(config.Settings.TraderRefreshMin, config.Settings.TraderRefreshMax);
         PrisciluLogger.Log($"Setting trader restock timer to {restockTime} seconds.");
-        addCustomTraderHelper.SetTraderUpdateTime(
-            _traderConfig,
-            traderBase,
-            restockTime,
-            restockTime);
-
+        addCustomTraderHelper.SetTraderUpdateTime(traderConfig, traderBase, restockTime, restockTime);
         traderBase.NextResupply = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + restockTime);
 
-        addCustomTraderHelper.AddTraderToDb(traderBase, assort);
-        
-        if (config.Settings.DebugLogging)
+        // In die Datenbank eintragen
+        if (!addCustomTraderHelper.AddTraderToDb(tradersTable, traderBase, assort))
         {
-             PrisciluLogger.Log($"Trader initialized. Debug Enabled.");
+            logger.Warning($"[Priscilu_Origins] Trader {traderBase.Id} existiert bereits in der Datenbank - Registrierung übersprungen.");
         }
 
         var localeFirstName = traderBase.Nickname ?? traderBase.Name ?? "Priscilu";
-        var localeDescription = string.Empty;
-        addCustomTraderHelper.AddTraderToLocales(traderBase, localeFirstName, localeDescription);
+        addCustomTraderHelper.AddTraderToLocales(localeTable, traderBase, localeFirstName, string.Empty);
 
+        logger.Info($"[Priscilu_Origins] Trader registriert: {traderBase.Nickname} ({traderBase.Id}), {assort.Items.Count} Assort-Items, Restock {restockTime}s.");
         return Task.CompletedTask;
+    }
+
+    private void ApplyStockSettings(Config.PrisciluConfig config, TraderAssort assort)
+    {
+        if (!config.Settings.RandomizeStockAvailable && !config.Settings.UnlimitedStock)
+        {
+            return;
+        }
+
+        PrisciluLogger.LogDebug("Starting Stock Manipulation...");
+        var itemsToRemove = new HashSet<MongoId>();
+        var removedNames = new List<string>();
+        var modifiedCount = 0;
+        var english = EnglishLocale();
+
+        foreach (var item in assort.Items)
+        {
+            if (item.ParentId != "hideout")
+            {
+                continue;
+            }
+
+            if (config.Settings.RandomizeStockAvailable && Random.Shared.Next(0, 100) < config.Settings.OutOfStockChance)
+            {
+                itemsToRemove.Add(item.Id);
+                var name = ItemName(english, item);
+                removedNames.Add($"{name} ({item.Id})");
+                PrisciluLogger.LogDebug($"[Random Stock] removing: {name} ({item.Id})");
+                continue;
+            }
+
+            if (item.Upd == null)
+            {
+                continue;
+            }
+
+            if (config.Settings.UnlimitedStock)
+            {
+                item.Upd.UnlimitedCount = true;
+                item.Upd.StackObjectsCount = 999999;
+                if (item.Upd.BuyRestrictionMax > 0)
+                {
+                    item.Upd.BuyRestrictionMax = 9999;
+                    item.Upd.BuyRestrictionCurrent = 0;
+                }
+            }
+            else
+            {
+                item.Upd.UnlimitedCount = false;
+                item.Upd.StackObjectsCount = 100;
+            }
+
+            modifiedCount++;
+        }
+
+        PrisciluLogger.LogDebug($"Total items modified for Stock setting: {modifiedCount}");
+
+        if (itemsToRemove.Count == 0)
+        {
+            PrisciluLogger.LogDebug("No items removed by randomization this turn.");
+            return;
+        }
+
+        // Wurzel-Angebote samt Kindern (Attachments) entfernen
+        assort.Items.RemoveAll(x => itemsToRemove.Contains(x.Id) || (x.ParentId != null && MongoId.IsValidMongoId(x.ParentId) && itemsToRemove.Contains(new MongoId(x.ParentId))));
+        foreach (var id in itemsToRemove)
+        {
+            assort.BarterScheme.Remove(id);
+            assort.LoyalLevelItems.Remove(id);
+        }
+
+        PrisciluLogger.Log($"[Stock] Removed {itemsToRemove.Count} offers due to randomization.");
+        PrisciluLogger.LogDebug($"Removed Items:\n  {string.Join("\n  ", removedNames)}");
+    }
+
+    private void ApplyPriceMultiplier(Config.PrisciluConfig config, TraderAssort assort)
+    {
+        if (Math.Abs(config.Settings.PriceMultiplier - 1.0) <= 0.001)
+        {
+            return;
+        }
+
+        PrisciluLogger.LogDebug($"Applying Price Multiplier {config.Settings.PriceMultiplier}...");
+        var itemMap = assort.Items.ToDictionary(x => x.Id, x => x);
+        var english = EnglishLocale();
+        var changedCount = 0;
+
+        foreach (var (itemId, schemeList) in assort.BarterScheme)
+        {
+            foreach (var schemeSubList in schemeList)
+            {
+                foreach (var component in schemeSubList)
+                {
+                    if (!component.Count.HasValue)
+                    {
+                        continue;
+                    }
+
+                    var oldPrice = component.Count.Value;
+                    component.Count = Math.Round(oldPrice * config.Settings.PriceMultiplier);
+
+                    var name = itemMap.TryGetValue(itemId, out var item) ? ItemName(english, item) : itemId.ToString();
+                    PrisciluLogger.LogDebug($"  Price adjust: {oldPrice} -> {component.Count} | {name} ({itemId})");
+                    changedCount++;
+                }
+            }
+        }
+
+        PrisciluLogger.Log($"[Pricing] Applied Global Price Multiplier: {config.Settings.PriceMultiplier} to {changedCount} items.");
+    }
+
+    private Dictionary<string, string>? EnglishLocale()
+        => localeTable.Global.TryGetValue("en", out var lazy) ? lazy.Value : null;
+
+    private static string ItemName(Dictionary<string, string>? english, Item item)
+    {
+        var tpl = item.Template.ToString();
+        return english != null && english.TryGetValue($"{tpl} Name", out var name) ? name : item.Id.ToString();
     }
 }

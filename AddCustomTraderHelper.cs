@@ -1,44 +1,32 @@
 using SPTarkov.DI.Annotations;
-using SPTarkov.Server.Core.DI;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Spt.Config;
-using SPTarkov.Server.Core.Models.Utils;
-using SPTarkov.Server.Core.Services;
-using SPTarkov.Server.Core.Utils.Cloners;
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using SPTarkov.Server.Core.Models.Spt.Tables;
 
 namespace PrisciluOrigins;
 
-[Injectable(TypePriority = OnLoadOrder.PostDBModLoader + 1)]
-public class AddCustomTraderHelper(
-    ISptLogger<AddCustomTraderHelper> logger,
-    ICloner cloner,
-    DatabaseService databaseService,
-    LocaleService localeService)
+[Injectable(InjectionType.Singleton)]
+public class AddCustomTraderHelper
 {
-    public void LogInfo(string message)
-    {
-        logger.Info(message);
-    }
-
+    /// <summary>
+    /// Setzt (oder ersetzt) die Restock-Zeit des Traders in der TraderConfig.
+    /// </summary>
     public void SetTraderUpdateTime(TraderConfig traderConfig, TraderBase baseJson, int refreshTimeSecondsMin, int refreshTimeSecondsMax)
     {
-        // Remove any existing entry for this trader to avoid duplicates
         traderConfig.UpdateTime.RemoveAll(x => x.TraderId == baseJson.Id);
-        
-        var traderRefreshRecord = new UpdateTime
+
+        traderConfig.UpdateTime.Add(new UpdateTime
         {
             TraderId = baseJson.Id,
             Seconds = new MinMax<int>(refreshTimeSecondsMin, refreshTimeSecondsMax)
-        };
-
-        traderConfig.UpdateTime.Add(traderRefreshRecord);
+        });
     }
 
-    public void AddTraderToDb(TraderBase traderDetailsToAdd, TraderAssort assort)
+    /// <summary>
+    /// Trägt den Trader in die Traders-Tabelle ein. Gibt false zurück, wenn die ID schon belegt ist.
+    /// </summary>
+    public bool AddTraderToDb(TradersTable tradersTable, TraderBase traderDetailsToAdd, TraderAssort assort)
     {
         var traderDataToAdd = new Trader
         {
@@ -53,42 +41,35 @@ public class AddCustomTraderHelper(
             Dialogue = []
         };
 
-        if (!databaseService.GetTables().Traders.TryAdd(traderDetailsToAdd.Id, traderDataToAdd))
-        {
-            logger.Warning($"Trader already exists in DB: {traderDetailsToAdd.Id}");
-        }
+        return tradersTable.TryAdd(traderDetailsToAdd.Id, traderDataToAdd);
     }
 
-    public void AddTraderToLocales(TraderBase baseJson, string firstName, string description)
+    /// <summary>
+    /// Ergänzt Name/Ort/Beschreibung des Traders in allen Sprachen.
+    /// </summary>
+    public void AddTraderToLocales(LocaleTable localeTable, TraderBase baseJson, string firstName, string description)
     {
-        var locales = databaseService.GetTables().Locales.Global;
         var newTraderId = baseJson.Id;
         var fullName = baseJson.Name;
         var nickName = baseJson.Nickname;
         var location = baseJson.Location;
 
-        foreach (var (_, localeKvP) in locales)
+        foreach (var (_, lazyLocale) in localeTable.Global)
         {
-            localeKvP.AddTransformer(lazyloadedLocaleData =>
+            lazyLocale.AddTransformer(localeData =>
             {
-                lazyloadedLocaleData.TryAdd($"{newTraderId} FullName", fullName);
-                lazyloadedLocaleData.TryAdd($"{newTraderId} FirstName", firstName);
-                lazyloadedLocaleData.TryAdd($"{newTraderId} Nickname", nickName);
-                lazyloadedLocaleData.TryAdd($"{newTraderId} Location", location);
-                lazyloadedLocaleData.TryAdd($"{newTraderId} Description", description);
-                return lazyloadedLocaleData;
+                if (localeData == null)
+                {
+                    return localeData;
+                }
+
+                localeData.TryAdd($"{newTraderId} FullName", fullName ?? firstName);
+                localeData.TryAdd($"{newTraderId} FirstName", firstName);
+                localeData.TryAdd($"{newTraderId} Nickname", nickName ?? firstName);
+                localeData.TryAdd($"{newTraderId} Location", location ?? string.Empty);
+                localeData.TryAdd($"{newTraderId} Description", description);
+                return localeData;
             });
         }
-    }
-
-    public void OverwriteTraderAssort(string traderId, TraderAssort newAssorts)
-    {
-        if (!databaseService.GetTables().Traders.TryGetValue(traderId, out var traderToEdit))
-        {
-            logger.Warning($"Unable to update assorts for trader: {traderId}");
-            return;
-        }
-
-        traderToEdit.Assort = newAssorts;
     }
 }
