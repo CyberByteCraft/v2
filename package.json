@@ -1,11 +1,11 @@
 {
     "name": "Priscilu_Origins_v2",
-    "version": "7.0.0",
+    "version": "8.0.0",
     "author": "Reis | Update/Contributor: Anigx",
     "license": "MIT",
     "main": "Priscilu_Origins.dll",
     "isBundleMod": false,
     "loadBefore": [],
     "loadAfter": [],
-    "sptVersion": "~4.1.0"
+    "sptVersion": "~5.0.0"
 }

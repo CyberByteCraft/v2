@@ -19,8 +19,8 @@ public record ModMetadata : IModMetadata
     public string Name { get; init; } = "Priscilu_Origins_v2";
     public string Author { get; init; } = "Reis | Update/Contributor: Anigx";
     public List<string>? Contributors { get; init; } = ["Anigx"];
-    public SemanticVersioning.Version Version { get; init; } = new("7.0.0");
-    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.0");
+    public SemanticVersioning.Version Version { get; init; } = new("8.0.0");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public bool HasPrepatcher { get; init; } = false;
     public List<string>? Incompatibilities { get; init; } = [];
     public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; } = null;

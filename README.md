@@ -1,14 +1,14 @@
 # Priscilu_Origins (v2)
 
-Server-side trader mod for SPT 4.1.x (tested with SPT 4.1.7).
+Server-side trader mod for SPT 5.0.x (tested with SPT 5.0.0 and the Fika 3.0.0 server mod).
 
 ## Overview
-Priscilu_Origins adds a custom trader with a large assortment and custom avatar. This repository contains the C# source code used to build the server mod for SPT 4.1.x.
+Priscilu_Origins adds a custom trader with a large assortment and custom avatar. This repository contains the C# source code used to build the server mod for SPT 5.0.x.
 
-> **Upgrading from 6.x?** Version 7.0.0 is a port to the SPT 4.1 server API and is **not** compatible with SPT 4.0.x. Use the 6.x releases for SPT 4.0.11.
+> **Which version?** 8.x is for SPT 5.0.x. Use 7.0.0 for SPT 4.1.x and 6.4.0 for SPT 4.0.11.
 
 ## Requirements
-- SPT 4.1.x (server), tested with 4.1.7
+- SPT 5.0.x (server), tested with 5.0.0
 - .NET 10 SDK (for building)
 - Windows or Linux (the SPT server also runs in Docker on Linux)
 
@@ -28,8 +28,8 @@ The build output will be placed in:
 bin\Release\
 ```
 
-To build against the exact DLLs of your own server (e.g. a local SPT build that is newer than the
-NuGet packages), point `SptLibPath` at the folder containing `SPTarkov.Server.Core.dll`:
+The build compiles against the SPT 5.0.0 server DLLs in `lib/spt-5.0.0` (there are no NuGet packages for
+SPT 5.0 yet). To build against the DLLs of your own server instead, point `SptLibPath` at its `SPT_Runtime` folder:
 
 ```bash
 dotnet build -c Release -p:SptLibPath=/path/to/SPT_Runtime
@@ -56,7 +56,7 @@ After copy, the folder should contain:
 3) Start the SPT server.
 
 ## Packaged layout (Priscilu_Origins_v2)
-The release ZIP uses the SPT 4.1 server layout so you can extract it directly into your SPT server root:
+The release ZIP uses the SPT server layout so you can extract it directly into your SPT server root:
 
 ```
 SPT_Runtime\user\mods\Priscilu_Origins_v2\
@@ -80,5 +80,5 @@ note for later
 And a special thank you to Reis for the foundational work.
 
 ## Version
-- Mod: 7.0.0
-- Targets: SPT ~4.1.0
+- Mod: 8.0.0
+- Targets: SPT ~5.0.0

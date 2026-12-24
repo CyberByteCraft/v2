@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Library</OutputType>
-    <Version>7.0.0</Version>
+    <Version>8.0.0</Version>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
@@ -16,13 +16,12 @@
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
   </PropertyGroup>
-  <!-- Standard: NuGet. Optional: -p:SptLibPath=/pfad/zu/SPT_Runtime baut gegen die echten Server-DLLs. -->
-  <ItemGroup Condition="'$(SptLibPath)' == ''">
-    <PackageReference Include="SPTarkov.Common" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.DI" Version="4.1.2" />
-    <PackageReference Include="SPTarkov.Server.Core" Version="4.1.2" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(SptLibPath)' != ''">
+  <!-- Compile against the SPT server DLLs (there are no NuGet packages for SPT 5.0 yet).
+       Default: lib/spt-5.0.0. Override: -p:SptLibPath=/path/to/SPT_Runtime -->
+  <PropertyGroup>
+    <SptLibPath Condition="'$(SptLibPath)' == ''">$(MSBuildThisFileDirectory)lib/spt-5.0.0</SptLibPath>
+  </PropertyGroup>
+  <ItemGroup>
     <Reference Include="SPTarkov.Common"><HintPath>$(SptLibPath)/SPTarkov.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="SPTarkov.DI"><HintPath>$(SptLibPath)/SPTarkov.DI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="SPTarkov.Server.Core"><HintPath>$(SptLibPath)/SPTarkov.Server.Core.dll</HintPath><Private>false</Private></Reference>
